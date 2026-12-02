@@ -70,6 +70,44 @@ CLI の unit、Node/Collider、固定物理ステップテストは `make test` 
 - [CI と Web ビルド #17](https://github.com/bundai223/game-poc/issues/17)
 - [Web プレビューと実機検証 #18](https://github.com/bundai223/game-poc/issues/18)
 
+### 頂点変形とフラグメントのシェーダーデモ
+
+Godot 4.7.2 を `/Applications/Godot.app` に置いた Mac で、リポジトリのルートから実行します。
+
+```sh
+/Applications/Godot.app/Contents/MacOS/Godot --path . --resolution 960x540 res://experiments/shader_demo/main.tscn
+```
+
+固定の正投影カメラで同じ球メッシュを表示します。左の球は円形の輪郭を保ち、右の球は 1 秒周期で波打ちます。球が見えない、左の輪郭が動く、右の輪郭が動かない場合は再現できていません。
+
+頂点シェーダーはモデル座標の `x` と経過秒 `TIME` を入力に、`y' = y + amplitude * sin(6 * x + TAU * TIME)` で各頂点の高さを変えます。左の `amplitude = 0.0` では全頂点で `y' = y` です。右の `amplitude = 0.25` では上下に最大 0.25 モデル単位ずれます。
+
+フラグメントシェーダーの出力は `ALBEDO = tint.rgb * facing * checker` です。照明の影響を外し、中央と縁の明るさは左の球で比べます。
+
+| 入力 | 計算 | 固定カメラで見える違い |
+| --- | --- | --- |
+| ビュー座標の法線 `NORMAL` | `facing = 0.35 + 0.65 * max(normalize(NORMAL).z, 0)` | 同じ種類のマス同士では、正面に近い中央が明るく、縁に向かって暗くなる |
+| メッシュの `UV` | `tile = floor(UV * vec2(16, 8))`。添字の和が偶数なら `checker = 0.55`、奇数なら `1.0` | 明暗が交互に並び、右の球では模様が形状に沿って動く |
+| マテリアルの色 `tint.rgb` | 既定値 `(0.9, 0.55, 0.25)` を明るさの係数で乗算 | 両方の球が橙色になる |
+
+右の球にも元のメッシュの法線を使います。波打った面に合わせた法線の再計算は省いています。数式は他のシェーダー言語でも使えますが、`shader_type spatial`、`render_mode unshaded`、`source_color`、`VERTEX`、`TIME`、`NORMAL`、`UV`、`ALBEDO` は Godot のシェーダーインターフェースです。別のエンジンや言語へのコードの移植性は保証しません。[Godot 4.7 の Spatial shader リファレンス](https://docs.godotengine.org/en/4.7/tutorials/shaders/shader_reference/spatial_shader.html)
+
+#### 輪郭の比較
+
+同じシーンを 4 FPS で 5 フレーム撮影します。
+
+```sh
+frames=$(mktemp -d /tmp/shader-demo.XXXXXX)
+/Applications/Godot.app/Contents/MacOS/Godot --path . --resolution 960x540 \
+  --write-movie "$frames/frame.png" --fixed-fps 4 --quit-after 5 \
+  res://experiments/shader_demo/main.tscn
+open "$frames"
+```
+
+`frame00000001.png` と `frame00000002.png` を交互に表示すると、0.25 秒で右の輪郭が変わることを確認できます。PNG が 5 枚生成されない場合や両画像に 2 つの球が写っていない場合は撮影失敗です。
+
+Godot 4.7.2 の Mac 版（Apple M5、Compatibility）では 1152×648 の PNG が生成されました。各画像の左上と同じ色を背景として除外し、左右半分それぞれで背景と球の間で変化した画素を数えると、左は 0 画素、右は 32,192 画素でした。画素数は環境によって変わります。
+
 ## 今後の実験
 
 - [物理クラフト #3](https://github.com/bundai223/game-poc/issues/3)：ブロックと車輪を組み立て、走らせる。
